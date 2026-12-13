@@ -1,36 +1,27 @@
+# Manual hooks based on the original backslashxx_hooks patches by
+# \xx (backslashxx), adapted for the upstream tiann/KernelSU base
+# (upstream code by tiann and the KernelSU contributors).
 diff --git a/security/security.c b/security/security.c
+index a05d81d9a..e6ed32c23 100644
 --- a/security/security.c
 +++ b/security/security.c
-@@ -1133,6 +1133,11 @@
+@@ -2211,6 +2211,11 @@ int security_inode_setxattr(struct mnt_idmap *idmap,
  {
  	int ret;
-
-+#ifdef CONFIG_KSU
-+	extern int ksu_bprm_check(struct linux_binprm *bprm);
-+	ksu_bprm_check(bprm);
+ 
++#ifdef CONFIG_KSU_MANUAL_HOOKS
++	extern int ksu_hide_inode_setxattr(struct dentry *, const char *, const void *, size_t, int);
++	ksu_hide_inode_setxattr(dentry, name, value, size, flags);
 +#endif
 +
- 	ret = call_int_hook(bprm_check_security, 0, bprm);
- 	if (ret)
- 		return ret;
-@@ -2073,6 +2078,12 @@
- 			  struct inode *new_dir, struct dentry *new_dentry,
- 			  unsigned int flags)
- {
-+#ifdef CONFIG_KSU
-+	extern int ksu_inode_rename(struct inode *, struct dentry *,
-+				    struct inode *, struct dentry *);
-+	ksu_inode_rename(old_dir, old_dentry, new_dir, new_dentry);
-+#endif
-+
- 	if (unlikely(IS_PRIVATE(d_backing_inode(old_dentry)) ||
- 		     (d_is_positive(new_dentry) &&
- 		      IS_PRIVATE(d_backing_inode(new_dentry)))))
-@@ -2615,6 +2626,11 @@
+ 	if (unlikely(IS_PRIVATE(d_backing_inode(dentry))))
+ 		return 0;
+ 	/*
+@@ -2621,6 +2626,11 @@ int security_file_permission(struct file *file, int mask)
  {
  	int ret;
-
-+#ifdef CONFIG_KSU
+ 
++#ifdef CONFIG_KSU_MANUAL_HOOKS
 +	extern int ksu_file_permission(struct file *, int);
 +	ksu_file_permission(file, mask);
 +#endif
@@ -38,23 +29,23 @@ diff --git a/security/security.c b/security/security.c
  	ret = call_int_hook(file_permission, 0, file, mask);
  	if (ret)
  		return ret;
-@@ -3276,6 +3292,11 @@
+@@ -3280,6 +3290,11 @@ EXPORT_SYMBOL_GPL(security_kernel_post_load_data);
  int security_task_fix_setuid(struct cred *new, const struct cred *old,
  			     int flags)
  {
-+#ifdef CONFIG_KSU
++#ifdef CONFIG_KSU_MANUAL_HOOKS
 +	extern int ksu_task_fix_setuid(struct cred *, const struct cred *, int);
 +	ksu_task_fix_setuid(new, old, flags);
 +#endif
 +
  	return call_int_hook(task_fix_setuid, 0, new, old, flags);
  }
-
-@@ -3968,6 +3994,11 @@
+ 
+@@ -3974,6 +3989,11 @@ int security_setprocattr(const char *lsm, const char *name, void *value,
  {
  	struct security_hook_list *hp;
-
-+#ifdef CONFIG_KSU
+ 
++#ifdef CONFIG_KSU_MANUAL_HOOKS
 +	extern int ksu_hide_setprocattr(const char *, void *, size_t);
 +	ksu_hide_setprocattr(name, value, size);
 +#endif
@@ -62,3 +53,70 @@ diff --git a/security/security.c b/security/security.c
  	hlist_for_each_entry(hp, &security_hook_heads.setprocattr, list) {
  		if (lsm != NULL && strcmp(lsm, hp->lsm))
  			continue;
+diff --git a/security/selinux/avc.c b/security/selinux/avc.c
+index 031a3fe48..4991b031c 100644
+--- a/security/selinux/avc.c
++++ b/security/selinux/avc.c
+@@ -766,6 +766,13 @@ noinline int slow_avc_audit(u32 ssid, u32 tsid, u16 tclass,
+ 			    u32 requested, u32 audited, u32 denied, int result,
+ 			    struct common_audit_data *a)
+ {
++#ifdef CONFIG_KSU_MANUAL_HOOKS
++	{
++		extern void ksu_hide_slow_avc_audit(u32 *);
++		ksu_hide_slow_avc_audit(&tsid);
++	}
++#endif
++
+ 	struct common_audit_data stack_data;
+ 	struct selinux_audit_data sad;
+ 
+diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
+index cce49e7dd..6dad2b0ab 100644
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -217,7 +217,15 @@ static const struct file_operations sel_handle_unknown_ops = {
+ 
+ static int sel_open_handle_status(struct inode *inode, struct file *filp)
+ {
+-	struct page    *status = selinux_kernel_status_page();
++	struct page    *status = NULL;
++
++#ifdef CONFIG_KSU_MANUAL_HOOKS
++	{
++		extern struct page *ksu_hide_kernel_status_page(void);
++		status = ksu_hide_kernel_status_page();
++	}
++#endif
++	status = status ?: selinux_kernel_status_page();
+ 
+ 	if (!status)
+ 		return -ENOMEM;
+@@ -801,6 +809,13 @@ static ssize_t selinux_transaction_write(struct file *file, const char __user *b
+ 	if (IS_ERR(data))
+ 		return PTR_ERR(data);
+ 
++#ifdef CONFIG_KSU_MANUAL_HOOKS
++	{
++		extern void ksu_hide_sanitize_transaction(struct file *, char *, size_t);
++		ksu_hide_sanitize_transaction(file, data, size);
++	}
++#endif
++
+ 	rv = write_op[ino](file, data, size);
+ 	if (rv > 0) {
+ 		simple_transaction_set(file, rv);
+@@ -859,6 +874,13 @@ static ssize_t sel_write_access(struct file *file, char *buf, size_t size)
+ 
+ 	security_compute_av_user(ssid, tsid, tclass, &avd);
+ 
++#ifdef CONFIG_KSU_MANUAL_HOOKS
++	{
++		extern void ksu_hide_swap_seqno(struct av_decision *);
++		ksu_hide_swap_seqno(&avd);
++	}
++#endif
++
+ 	length = scnprintf(buf, SIMPLE_TRANSACTION_LIMIT,
+ 			  "%x %x %x %x %u %x",
+ 			  avd.allowed, 0xffffffff,

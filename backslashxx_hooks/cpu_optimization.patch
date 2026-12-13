@@ -1,13 +1,14 @@
-diff --git a/kernel/Makefile b/kernel/Makefile
-index 7a2f9a7c..e3d91ef4 100644
---- a/kernel/Makefile
-+++ b/kernel/Makefile
-@@ -130,6 +130,8 @@ ifeq ($(CONFIG_ARM64),y)
- CFLAGS_ksu.o += $(call cc-option, -mno-outline-atomics)
- endif
+# Originally from backslashxx_hooks by \xx (backslashxx), retargeted
+# to the upstream tiann/KernelSU Kbuild.
+diff --git a/kernel/Kbuild b/kernel/Kbuild
+--- a/kernel/Kbuild
++++ b/kernel/Kbuild
+@@ -207,6 +207,10 @@ ccflags-y += -DKSU_NEW_DCACHE_FLUSH=$(KSU_NEW_DCACHE_FLUSH)
+ ccflags-y += -Wno-strict-prototypes -Wno-int-conversion -Wno-gcc-compat -Wno-missing-prototypes
+ ccflags-y += -Wno-declaration-after-statement -Wno-unused-function
  
-+CFLAGS_ksu.o += -mcpu=cortex-a78 -mtune=cortex-a78
++ifeq ($(CONFIG_ARM64),y)
++ccflags-y += -mcpu=cortex-a78 -mtune=cortex-a78
++endif
 +
- ifneq ($(CONFIG_KSU_DEBUG),y)
- # strip, remove tracing / profiling
- # comment out if proper backtrace is needed
+ # Keep a new line here!! Because someone may append config

@@ -311,14 +311,15 @@ jobs:
       - name: Integrate KernelSU
         working-directory: ${{ env.KERNEL_ROOT }}
         run: |
-          BRANCH="master"
+          BRANCH="upstream-manual"
 
-          curl -fLSs "https://raw.githubusercontent.com/backslashxx/KernelSU/refs/heads/master/kernel/setup.sh" | bash -s "$BRANCH"
+          git clone -b "$BRANCH" https://github.com/sohan-f/KernelSU.git KernelSU
+          bash KernelSU/kernel/setup.sh "$BRANCH"
 
           cd common
-          # patch -p1 < "${{ github.workspace }}/backslashxx_hooks/manual_hooks.patch"
+          patch -p1 < "${{ github.workspace }}/backslashxx_hooks/manual_hooks.patch"
           patch -p1 < "${{ github.workspace }}/backslashxx_hooks/exec_failfast.patch"
-          # patch -p1 < "${{ github.workspace }}/backslashxx_hooks/manual_security_hooks.patch"
+          patch -p1 < "${{ github.workspace }}/backslashxx_hooks/manual_security_hooks.patch"
           patch -p1 < "${{ github.workspace }}/backslashxx_hooks/thermal_patch.patch"
           cd ..
 
@@ -364,14 +365,9 @@ jobs:
 
           CONFIG_F2FS_FS_COMPRESSION=y
 
-          CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y
-
-          CONFIG_KSU_NOPRINTK=y
-          CONFIG_KSU_FEATURE_SULOG=n
-          CONFIG_KSU_FEATURE_ADBROOT=n
+          CONFIG_KSU_MANUAL_HOOKS=y
 
           CONFIG_KSU_DEBUG=n
-          CONFIG_KSU_HOSTSREDIRECT=n
           EOF
 
           sed -i 's/check_defconfig//' ./common/build.config.gki
