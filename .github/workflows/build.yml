@@ -512,7 +512,7 @@ jobs:
           CONFIG_TCP_CONG_BIC=y
           CONFIG_TCP_CONG_WESTWOOD=y
           CONFIG_TCP_CONG_HTCP=y
-          CONFIG_DEFAULT_BBR=y
+          CONFIG_DEFAULT_BBR3=y
           CONFIG_NET_SCH_FQ=y
           CONFIG_NET_SCH_FQ_CODEL=y
           CONFIG_NET_SCH_CAKE=y
