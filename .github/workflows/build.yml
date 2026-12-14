@@ -748,6 +748,43 @@ jobs:
           } >> "$LOG_FILE"
           exit "$BUILD_STATUS"
 
+      - name: Upload kernel module pack
+        working-directory: ${{ env.KERNEL_ROOT }}
+        run: |
+          set -euo pipefail
+          CFG=""
+          for cand in bazel-out/*/bin/common/kernel_aarch64_config/out_dir/.config bazel-bin/common/kernel_aarch64_config/out_dir/.config; do
+            if [ -f "$cand" ] && grep -q '^CONFIG_KSU_MANUAL_HOOKS=y$' "$cand" 2>/dev/null; then CFG="$cand"; break; fi
+          done
+          if [ -z "$CFG" ]; then
+            CFG=$(find -L bazel-out bazel-bin/common -maxdepth 8 -name .config -printf '%p\n' 2>/dev/null | head -100 | while read -r f; do grep -q '^CONFIG_KSU_MANUAL_HOOKS=y$' "$f" 2>/dev/null && echo "$f" && break; done || true)
+          fi
+          SYMVERS=$(find -L bazel-out bazel-bin/common -maxdepth 8 -name Module.symvers -printf '%p\n' 2>/dev/null | head -1 || true)
+          REL=$(strings bazel-bin/common/kernel_aarch64/Image | grep -m1 'Linux version' | awk '{print $3}')
+          echo "config: ${CFG:-NOT_FOUND} symvers: ${SYMVERS:-NOT_FOUND} release: ${REL:-NOT_FOUND}"
+          test -n "$CFG"
+          test -f "$CFG"
+          test -n "$SYMVERS"
+          test -f "$SYMVERS"
+          test -n "$REL"
+          PACK="$GITHUB_WORKSPACE/kernel-module-pack"
+          mkdir -p "$PACK/include/generated" "$PACK/include/config"
+          cp "$CFG" "$PACK/.config"
+          cp "$SYMVERS" "$PACK/Module.symvers"
+          printf '#define UTS_RELEASE "%s"\n' "$REL" > "$PACK/include/generated/utsrelease.h"
+          printf '%s\n' "$REL" > "$PACK/include/config/kernel.release"
+          ls -lhR "$PACK"
+          cat "$PACK/include/config/kernel.release"
+
+      - name: Upload kernel module pack artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: kernel-module-pack-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}${{ env.FLAVOR_SUFFIX }}
+          path: ${{ github.workspace }}/kernel-module-pack
+          if-no-files-found: error
+          include-hidden-files: true
+          compression-level: 9
+
       - name: Stage USB serial modules
         run: |
           set -euo pipefail
@@ -847,10 +884,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" "$STAGE/lkm/nomount-android15-6.6.ko"
           sed -i "s/^versionCode=.*/versionCode=${NOMOUNT_COUNT}/" "$STAGE/module.prop"
           sed -i "s/^version=\(.*\)/version=\1 (${NOMOUNT_COUNT}-${NOMOUNT_SHA}-dev)/" "$STAGE/module.prop"
-          ZIP="$GITHUB_WORKSPACE/nomount-android15-6.6-${NOMOUNT_SHA}-flashable.zip"
-          (cd "$STAGE" && zip -qr9 "$ZIP" .)
-          ls -lh "$ZIP"
-          unzip -l "$ZIP" | head -25
+          find "$STAGE" -type f | sort
 
       - name: Upload nomount module
         uses: actions/upload-artifact@v7
@@ -864,7 +898,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.${{ env.KERNEL_SUBLEVEL }}-nomount-flashable${{ env.FLAVOR_SUFFIX }}
-          path: ${{ github.workspace }}/nomount-android15-6.6-*-flashable.zip
+          path: ${{ runner.temp }}/nomount-flashable/**
           if-no-files-found: error
           compression-level: 9
 
