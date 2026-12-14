@@ -1,0 +1,66 @@
+diff --git a/fs/pstore/ram.c b/fs/pstore/ram.c
+index 736d634..49fdff6 100644
+--- a/fs/pstore/ram.c
++++ b/fs/pstore/ram.c
+@@ -20,6 +20,7 @@
+ #include <linux/compiler.h>
+ #include <linux/of.h>
+ #include <linux/of_address.h>
++#include <linux/of_reserved_mem.h>
+ #include <linux/mm.h>
+ 
+ #include "internal.h"
+@@ -654,13 +655,22 @@ static int ramoops_parse_dt(struct platform_device *pdev,
+ 
+ 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+ 	if (!res) {
+-		dev_err(&pdev->dev,
+-			"failed to locate DT /reserved-memory resource\n");
+-		return -EINVAL;
+-	}
++		struct device_node *rnode;
++		struct reserved_mem *rmem;
+ 
+-	pdata->mem_size = resource_size(res);
+-	pdata->mem_address = res->start;
++		rnode = of_parse_phandle(of_node, "memory-region", 0);
++		if (!rnode)
++			return -EINVAL;
++		rmem = of_reserved_mem_lookup(rnode);
++		of_node_put(rnode);
++		if (!rmem)
++			return -EINVAL;
++		pdata->mem_size = rmem->size;
++		pdata->mem_address = rmem->base;
++	} else {
++		pdata->mem_size = resource_size(res);
++		pdata->mem_address = res->start;
++	}
+ 	/*
+ 	 * Setting "unbuffered" is deprecated and will be ignored if
+ 	 * "mem_type" is also specified.
+@@ -694,6 +704,16 @@ static int ramoops_parse_dt(struct platform_device *pdev,
+ 
+ #undef parse_u32
+ 
++	// QCOM node sizes the whole region as pmsg; carve out record/console for panic capture.
++	if (of_device_is_compatible(of_node, "qcom,ramoops")) {
++		if (!pdata->record_size)
++			pdata->record_size = 0x20000;
++		if (!pdata->console_size)
++			pdata->console_size = 0x40000;
++		if (pdata->pmsg_size >= pdata->mem_size)
++			pdata->pmsg_size = pdata->mem_size / 2;
++	}
++
+ 	/*
+ 	 * Some old Chromebooks relied on the kernel setting the
+ 	 * console_size and pmsg_size to the record size since that's
+@@ -892,6 +912,7 @@ static void ramoops_remove(struct platform_device *pdev)
+ 
+ static const struct of_device_id dt_match[] = {
+ 	{ .compatible = "ramoops" },
++	{ .compatible = "qcom,ramoops" },
+ 	{}
+ };
+ 
