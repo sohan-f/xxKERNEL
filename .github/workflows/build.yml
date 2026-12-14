@@ -134,7 +134,7 @@ jobs:
           file "$RUNNER_TEMP/nomount-bin/nm-arm64" "$RUNNER_TEMP/nomount-bin/lkmloader-arm64"
 
       - name: Upload nomount userspace
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: nomount-userspace-${{ steps.src.outputs.sha }}
           path: ${{ runner.temp }}/nomount-bin/*
@@ -169,7 +169,7 @@ jobs:
           echo "Flavor: ${SUFFIX:-default}"
 
       - name: Clean up disk space
-        uses: endersonmenezes/free-disk-space@v3
+        uses: endersonmenezes/free-disk-space@v4
         with:
           remove_android: true
           remove_dotnet: true
@@ -243,7 +243,7 @@ jobs:
 
       - name: Restore kernel source
         id: restore-kernel-source
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.KERNEL_ROOT }}
           key: kernel-source-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}-${{ env.MANIFEST_HASH }}
@@ -273,7 +273,7 @@ jobs:
 
       - name: Cache kernel source
         if: steps.restore-kernel-source.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.KERNEL_ROOT }}
           key: kernel-source-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}-${{ env.MANIFEST_HASH }}
@@ -794,7 +794,7 @@ jobs:
           done
 
       - name: Upload USB serial modules
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.${{ env.KERNEL_SUBLEVEL }}-usb-serial-ko${{ env.FLAVOR_SUFFIX }}
           path: ${{ github.workspace }}/usb-serial-modules/*.ko
@@ -829,7 +829,7 @@ jobs:
           readelf -p .modinfo "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" | grep -E 'vermagic|depends|name='
 
       - name: Download nomount userspace
-        uses: actions/download-artifact@v6
+        uses: actions/download-artifact@v8
         with:
           pattern: nomount-userspace-*
           path: ${{ runner.temp }}/nomount-userspace
@@ -853,7 +853,7 @@ jobs:
           unzip -l "$ZIP" | head -25
 
       - name: Upload nomount module
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.${{ env.KERNEL_SUBLEVEL }}-nomount-ko${{ env.FLAVOR_SUFFIX }}
           path: ${{ github.workspace }}/nomount-out/*.ko
@@ -861,7 +861,7 @@ jobs:
           compression-level: 9
 
       - name: Upload flashable nomount module
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.${{ env.KERNEL_SUBLEVEL }}-nomount-flashable${{ env.FLAVOR_SUFFIX }}
           path: ${{ github.workspace }}/nomount-android15-6.6-*-flashable.zip
@@ -875,7 +875,7 @@ jobs:
           cp "$SRC_DIR/Image" ./Image
 
       - name: Upload AnyKernel3
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.${{ env.KERNEL_SUBLEVEL }}-AnyKernel3${{ env.FLAVOR_SUFFIX }}
           path: |
