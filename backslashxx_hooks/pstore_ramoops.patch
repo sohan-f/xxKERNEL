@@ -1,5 +1,5 @@
 diff --git a/fs/pstore/ram.c b/fs/pstore/ram.c
-index 736d634..49fdff6 100644
+index 736d634..4c43711 100644
 --- a/fs/pstore/ram.c
 +++ b/fs/pstore/ram.c
 @@ -20,6 +20,7 @@
@@ -56,7 +56,29 @@ index 736d634..49fdff6 100644
  	/*
  	 * Some old Chromebooks relied on the kernel setting the
  	 * console_size and pmsg_size to the record size since that's
-@@ -892,6 +912,7 @@ static void ramoops_remove(struct platform_device *pdev)
+@@ -727,6 +747,21 @@ static int ramoops_probe(struct platform_device *pdev)
+ 	phys_addr_t paddr;
+ 	int err = -EINVAL;
+ 
++	/*
++	 * On qcom DTs both an upstream "ramoops" node and a "qcom,ramoops"
++	 * node pointing at the crash-preserved region can exist. Only the
++	 * latter survives reboot, so let it win the single backend slot.
++	 */
++	if (dev_of_node(dev) && of_device_is_compatible(dev->of_node, "ramoops")) {
++		struct device_node *qnode = of_find_compatible_node(NULL, NULL,
++								    "qcom,ramoops");
++
++		if (qnode) {
++			of_node_put(qnode);
++			return -ENODEV;
++		}
++	}
++
+ 	/*
+ 	 * Only a single ramoops area allowed at a time, so fail extra
+ 	 * probes.
+@@ -892,6 +927,7 @@ static void ramoops_remove(struct platform_device *pdev)
  
  static const struct of_device_id dt_match[] = {
  	{ .compatible = "ramoops" },
