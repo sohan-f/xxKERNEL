@@ -17,22 +17,8 @@ Signed-off-by: Sultan Alsawaf <sultan@kerneltoast.com>
  kernel/power/process.c | 2 +-
  2 files changed, 4 insertions(+), 1 deletion(-)
 
-diff --git a/kernel/power/main.c b/kernel/power/main.c
-index a3543bd2d25af..f691f144fe2bd 100644
---- a/kernel/power/main.c
-+++ b/kernel/power/main.c
-@@ -922,6 +922,9 @@ static ssize_t pm_freeze_timeout_store(struct kobject *kobj,
- {
- 	unsigned long val;
- 
-+	/* Don't let anything in Android change the freeze timeout */
-+	return n;
-+
- 	if (kstrtoul(buf, 10, &val))
- 		return -EINVAL;
- 
 diff --git a/kernel/power/process.c b/kernel/power/process.c
-index a22a91b7e3d92..8eda64d0cc36e 100644
+index 9ea0254..368d535 100644
 --- a/kernel/power/process.c
 +++ b/kernel/power/process.c
 @@ -25,7 +25,7 @@
