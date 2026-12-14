@@ -105,6 +105,42 @@ env:
   TARGET_CPU: "cortex-a78"
 
 jobs:
+  build-nomount-userspace:
+    name: "nomount userspace (arm64)"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout nomount (dev)
+        id: src
+        run: |
+          git clone --depth 1 --branch dev https://github.com/maxsteeel/nomount.git "$RUNNER_TEMP/nomount-src"
+          echo "sha=$(git -C $RUNNER_TEMP/nomount-src rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup zig
+        uses: jetsung/setup-zig@v0.0.4
+        with:
+          version: master
+
+      - name: Build nomount userspace
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nomount-bin"
+          zig cc -target aarch64-linux -Oz -Xclang -Oz -mcmodel=tiny -static -ffreestanding -flto -fno-ident -fno-unwind-tables \
+            -fno-asynchronous-unwind-tables -Wl,--gc-sections,-z,norelro -mllvm -enable-machine-outliner=always \
+            "$RUNNER_TEMP/nomount-src/userspace/src/nm.c" -o "$RUNNER_TEMP/nomount-bin/nm-arm64"
+          git clone --depth 1 https://github.com/maxsteeel/lkmloader.git "$RUNNER_TEMP/lkmloader-src"
+          make -C "$RUNNER_TEMP/lkmloader-src" TARGET=aarch64
+          cp "$RUNNER_TEMP/lkmloader-src/lkmloader-aarch64" "$RUNNER_TEMP/nomount-bin/lkmloader-arm64"
+          printf %s "${{ steps.src.outputs.sha }}" > "$RUNNER_TEMP/nomount-bin/nomount-sha.txt"
+          file "$RUNNER_TEMP/nomount-bin/nm-arm64" "$RUNNER_TEMP/nomount-bin/lkmloader-arm64"
+
+      - name: Upload nomount userspace
+        uses: actions/upload-artifact@v6
+        with:
+          name: nomount-userspace-${{ steps.src.outputs.sha }}
+          path: ${{ runner.temp }}/nomount-bin/*
+          if-no-files-found: error
+          compression-level: 9
+
   build-kernel:
     name: "6.6 (android15)"
     runs-on: ubuntu-latest
@@ -372,6 +408,43 @@ jobs:
           EOF
 
           sed -i 's/check_defconfig//' ./common/build.config.gki
+
+      - name: Checkout nomount (dev)
+        run: |
+          git clone --branch dev https://github.com/maxsteeel/nomount.git "$GITHUB_WORKSPACE/nomount-src"
+          echo "NOMOUNT_SHA=$(git -C $GITHUB_WORKSPACE/nomount-src rev-parse --short=8 HEAD)" >> "$GITHUB_ENV"
+          echo "NOMOUNT_COUNT=$(git -C $GITHUB_WORKSPACE/nomount-src rev-list --count HEAD)" >> "$GITHUB_ENV"
+          git -C "$GITHUB_WORKSPACE/nomount-src" log --oneline -3
+
+      - name: Integrate nomount
+        working-directory: ${{ env.KERNEL_ROOT }}
+        run: |
+          set -euo pipefail
+          mkdir -p common/fs/nomount
+          cp "$GITHUB_WORKSPACE/nomount-src/kernel/src/nomount.c" "$GITHUB_WORKSPACE/nomount-src/kernel/src/nomount.h" "$GITHUB_WORKSPACE/nomount-src/kernel/src/Makefile" "$GITHUB_WORKSPACE/nomount-src/kernel/src/Kconfig" common/fs/nomount/
+          if ! grep -q 'source "fs/nomount/Kconfig"' common/fs/Kconfig; then
+            awk '/^endmenu/ { last_match = NR }
+              { lines[NR] = $0 }
+              END {
+                for (i = 1; i <= NR; i++) {
+                  if (i == last_match) print "source \"fs/nomount/Kconfig\""
+                  print lines[i]
+                }
+              }' common/fs/Kconfig > common/fs/Kconfig.tmp && mv common/fs/Kconfig.tmp common/fs/Kconfig
+          fi
+          grep -q 'nomount' common/fs/Makefile || printf '\nobj-$(CONFIG_NOMOUNT) += nomount/\n' >> common/fs/Makefile
+          MODULES_BZL="$KERNEL_ROOT/common/modules.bzl"
+          if ! grep -q '"fs/nomount/nomount.ko"' "$MODULES_BZL"; then
+            perl -0pi -e 's{(\n    "drivers/usb/serial/ftdi_sio[.]ko",)}{\n    "fs/nomount/nomount.ko",$1}' "$MODULES_BZL"
+          fi
+          matches="$(grep -c '"fs/nomount/nomount.ko"' "$MODULES_BZL" || true)"
+          if [ "${matches:-0}" -ne 1 ]; then
+            echo "::error::nomount.ko is not declared in $MODULES_BZL (matches: ${matches:-0})"
+            exit 1
+          fi
+          source "${{ github.workspace }}/.github/scripts/kernel-config.sh"
+          apply_line "CONFIG_NOMOUNT=m" "$DEFCONFIG"
+          grep -n '^CONFIG_NOMOUNT=' "$DEFCONFIG"
 
       - name: Fix KASAN MTE inline asm
         working-directory: ${{ env.KERNEL_ROOT }}/common
@@ -712,6 +785,64 @@ jobs:
         with:
           name: ${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.${{ env.KERNEL_SUBLEVEL }}-usb-serial-ko${{ env.FLAVOR_SUFFIX }}
           path: ${{ github.workspace }}/usb-serial-modules/*.ko
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Stage nomount module
+        run: |
+          set -euo pipefail
+          ARCHIVE="$KERNEL_ROOT/bazel-bin/common/kernel_aarch64/modules_staging_dir.tar.gz"
+          entry="$(tar tzf "$ARCHIVE" | grep -E "/kernel/fs/nomount/nomount.ko$" | head -1 || true)"
+          if [ -z "$entry" ]; then
+            echo "::error::nomount.ko not produced (staging archive: $ARCHIVE)"
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/nomount-out"
+          tar xzf "$ARCHIVE" -C "$GITHUB_WORKSPACE/nomount-out" "$entry"
+          mv "$GITHUB_WORKSPACE/nomount-out/$entry" "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko"
+          if command -v llvm-strip >/dev/null; then
+            llvm-strip --strip-unneeded -R .BTF "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" || true
+          fi
+          ls -lh "$GITHUB_WORKSPACE/nomount-out"
+          readelf -p .modinfo "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" | grep -E 'vermagic|depends|name='
+
+      - name: Download nomount userspace
+        uses: actions/download-artifact@v6
+        with:
+          pattern: nomount-userspace-*
+          path: ${{ runner.temp }}/nomount-userspace
+          merge-multiple: true
+
+      - name: Package flashable nomount module
+        run: |
+          set -euo pipefail
+          test "$(cat $RUNNER_TEMP/nomount-userspace/nomount-sha.txt)" = "$NOMOUNT_SHA"
+          STAGE="$RUNNER_TEMP/nomount-flashable"
+          mkdir -p "$STAGE/bin" "$STAGE/lkm"
+          cp -a "$GITHUB_WORKSPACE/nomount-src/module/." "$STAGE/"
+          cp "$RUNNER_TEMP/nomount-userspace/nm-arm64" "$STAGE/bin/nm-arm64"
+          cp "$RUNNER_TEMP/nomount-userspace/lkmloader-arm64" "$STAGE/bin/lkmloader-arm64"
+          cp "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" "$STAGE/lkm/"
+          sed -i "s/^versionCode=.*/versionCode=${NOMOUNT_COUNT}/" "$STAGE/module.prop"
+          sed -i "s/^version=\(.*\)/version=\1 (${NOMOUNT_COUNT}-${NOMOUNT_SHA}-dev)/" "$STAGE/module.prop"
+          ZIP="$GITHUB_WORKSPACE/nomount-android15-6.6-${NOMOUNT_SHA}-flashable.zip"
+          (cd "$STAGE" && zip -qr9 "$ZIP" .)
+          ls -lh "$ZIP"
+          unzip -l "$ZIP" | head -25
+
+      - name: Upload nomount module
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.${{ env.KERNEL_SUBLEVEL }}-nomount-ko${{ env.FLAVOR_SUFFIX }}
+          path: ${{ github.workspace }}/nomount-out/*.ko
+          if-no-files-found: error
+          compression-level: 9
+
+      - name: Upload flashable nomount module
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.${{ env.KERNEL_SUBLEVEL }}-nomount-flashable${{ env.FLAVOR_SUFFIX }}
+          path: ${{ github.workspace }}/nomount-android15-6.6-*-flashable.zip
           if-no-files-found: error
           compression-level: 9
 
