@@ -774,6 +774,19 @@ jobs:
             cp "$found" "$OUT/$mod"
           done
 
+          # Kleaf signs with a per-build key this kernel does not trust (SYSTEM_TRUSTED_KEYS empty); strip appended signature.
+          python3 - "$OUT"/*.ko <<'PY'
+          import struct, sys
+          magic = b"~Module signature appended~\n"
+          for p in sys.argv[1:]:
+              d = open(p, 'rb').read()
+              if d.endswith(magic):
+                  sig_len = struct.unpack('>I', d[-len(magic)-4:-len(magic)])[0]
+                  cut = len(d) - len(magic) - 12 - sig_len
+                  open(p, 'wb').write(d[:cut])
+                  print(f"stripped signature from {p} ({sig_len} bytes)")
+          PY
+
           ls -l "$OUT"
           for mod in $MODULES; do
             echo "== $mod"
@@ -800,9 +813,18 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/nomount-out"
           tar xzf "$ARCHIVE" -C "$GITHUB_WORKSPACE/nomount-out" "$entry"
           mv "$GITHUB_WORKSPACE/nomount-out/$entry" "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko"
-          if command -v llvm-strip >/dev/null; then
-            llvm-strip --strip-unneeded -R .BTF "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" || true
-          fi
+          # Kleaf signs with a per-build key this kernel does not trust (SYSTEM_TRUSTED_KEYS empty); strip appended signature.
+          python3 - "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" <<'PY'
+          import struct, sys
+          magic = b"~Module signature appended~\n"
+          for p in sys.argv[1:]:
+              d = open(p, 'rb').read()
+              if d.endswith(magic):
+                  sig_len = struct.unpack('>I', d[-len(magic)-4:-len(magic)])[0]
+                  cut = len(d) - len(magic) - 12 - sig_len
+                  open(p, 'wb').write(d[:cut])
+                  print(f"stripped signature from {p} ({sig_len} bytes)")
+          PY
           ls -lh "$GITHUB_WORKSPACE/nomount-out"
           readelf -p .modinfo "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" | grep -E 'vermagic|depends|name='
 
@@ -822,7 +844,7 @@ jobs:
           cp -a "$GITHUB_WORKSPACE/nomount-src/module/." "$STAGE/"
           cp "$RUNNER_TEMP/nomount-userspace/nm-arm64" "$STAGE/bin/nm-arm64"
           cp "$RUNNER_TEMP/nomount-userspace/lkmloader-arm64" "$STAGE/bin/lkmloader-arm64"
-          cp "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" "$STAGE/lkm/"
+          cp "$GITHUB_WORKSPACE/nomount-out/nomount-android15-6.6-${NOMOUNT_SHA}.ko" "$STAGE/lkm/nomount-android15-6.6.ko"
           sed -i "s/^versionCode=.*/versionCode=${NOMOUNT_COUNT}/" "$STAGE/module.prop"
           sed -i "s/^version=\(.*\)/version=\1 (${NOMOUNT_COUNT}-${NOMOUNT_SHA}-dev)/" "$STAGE/module.prop"
           ZIP="$GITHUB_WORKSPACE/nomount-android15-6.6-${NOMOUNT_SHA}-flashable.zip"
