@@ -42,6 +42,11 @@ on:
         required: true
         type: boolean
         default: false
+      import_instr_limit:
+        description: "ThinLTO -import-instr-limit override; stock is 5, e.g. 25 to inline small hooks"
+        required: false
+        type: string
+        default: "5"
       use_cgroup_limits:
         description: "Enable CFS bandwidth + pids controllers together with the cgroup limits kABI patch"
         required: true
@@ -83,6 +88,11 @@ on:
         description: "Add --lto-O3 to the LTO link (experimental: known not to boot on this tree, leave off)"
         required: true
         type: boolean
+      import_instr_limit:
+        description: "ThinLTO -import-instr-limit override; stock is 5, e.g. 25 to inline small hooks"
+        required: false
+        type: string
+        default: "5"
       use_cgroup_limits:
         description: "Enable CFS bandwidth + pids controllers together with the cgroup limits kABI patch"
         required: true
@@ -460,6 +470,18 @@ jobs:
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           patch -p1 < "${{ github.workspace }}/backslashxx_hooks/lto_o3.patch"
+
+      - name: Raise LTO import limit
+        if: inputs.import_instr_limit != '5'
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        env:
+          IMPORT_LIMIT: ${{ inputs.import_instr_limit }}
+        run: |
+          case "$IMPORT_LIMIT" in
+            ''|*[!0-9]*) echo "invalid import_instr_limit: $IMPORT_LIMIT"; exit 1 ;;
+          esac
+          sed -i "s/-mllvm -import-instr-limit=5/-mllvm -import-instr-limit=${IMPORT_LIMIT}/" Makefile
+          grep -n "import-instr-limit" Makefile
 
       - name: Fix cgroup limits kABI
         if: inputs.use_cgroup_limits
