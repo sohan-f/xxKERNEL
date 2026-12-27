@@ -465,6 +465,15 @@ jobs:
             patch -p1 --dry-run --reverse -r - < "$FIX"
           fi
 
+      - name: Port LZ4 lib to upstream v1.12.0
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          LZ4FIX="${{ github.workspace }}/kernel_fixes/lz4_upstream_v112_port.patch"
+
+          if ! patch -p1 --fuzz=0 --forward -r - < "$LZ4FIX"; then
+            patch -p1 --fuzz=0 --dry-run --reverse -r - < "$LZ4FIX"
+          fi
+
       - name: Enable LTO -O3 link
         if: inputs.lto_o3
         working-directory: ${{ env.KERNEL_ROOT }}/common
